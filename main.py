@@ -1,128 +1,131 @@
-import os,json
-from urllib.request import Request,urlopen
-E=os.environ["MAKEFUN_ENV_URL"].rstrip("/")
-def post(p,d):
- return json.loads(urlopen(Request(E+p,data=json.dumps(d).encode(),headers={"Content-Type":"application/json"}),timeout=30).read())
-ST=[[] for _ in range(32)]
-JP=[[] for _ in range(32)]
-MID={}
-def NM(s):
- r,k=divmod(s,4);return "abcdefgh"[2*k+(r&1)]+str(r+1)
+import os,json,urllib.request as R
+E=os.environ.get("MAKEFUN_ENV_URL","")
+OP=R.build_opener(R.ProxyHandler({}))
+NB=[]
 for s in range(32):
- r,k=divmod(s,4);f=2*k+(r&1)
- for df in(-1,1):
-  for dr in(-1,1):
-   f1,r1=f+df,r+dr
-   if 0<=f1<8 and 0<=r1<8:
-    t=r1*4+f1//2;ST[s].append((t,dr))
-    f2,r2=f+2*df,r+2*dr
-    if 0<=f2<8 and 0<=r2<8:JP[s].append((t,r2*4+f2//2,dr));MID[(s,r2*4+f2//2)]=t
-MB=[-1,8,4,8,0,0,0,-1,1,5,5,2,4,7,7,3,6,10,10,7,11,14,14,10,15,16,16,16,0,0,0,-1]
-KB=[-6,0,3,-3,0,6,3,-3,0,6,9,3,6,12,9,3,3,9,12,6,3,9,6,0,-3,3,6,0,-3,3,0,-6]
-ET={'b':MB,'B':KB,'w':[-MB[31-s] for s in range(32)],'W':[-KB[s] for s in range(32)],'.':[0]*32}
-MT={'b':100,'B':200,'w':-100,'W':-200,'.':0}
-def ev(B):
- m=0;v=0;n=0
+ r=s//4;f=2*(s%4)+(r&1);d=[]
+ for dr,df in((1,1),(1,-1),(-1,1),(-1,-1)):
+  r1,f1=r+dr,f+df;r2,f2=r+2*dr,f+2*df
+  d.append((4*r1+f1//2 if 0<=r1<8 and 0<=f1<8 else -1,4*r2+f2//2 if 0<=r2<8 and 0<=f2<8 else -1))
+ NB.append(d)
+ADV=[0,0,2,4,7,11,16,0]
+KV=200
+TD=77
+MT=[0,100,KV,100,KV]
+EV=[[0]*32 for _ in range(5)]
+for p in(1,2,3,4):
  for s in range(32):
-  c=B[s];m+=MT[c];v+=ET[c][s];n+=c!='.'
- return v+int(m*(24-n)/77)
-def caps(B,s,path,res,en):
- p=B[s];kg=p.isupper();fw=1 if p=='b' else -1;hit=False
- for t,j,dr in JP[s]:
-  if (kg or dr==fw) and B[t] in en and B[j]=='.':
-   q=B[t];B[t]='.';B[j]=p;B[s]='.';hit=True
-   if (p=='b' and j>27) or (p=='w' and j<4):res.append(path+[j])
-   else:caps(B,j,path+[j],res,en)
-   B[s]=p;B[t]=q;B[j]='.'
- if not hit and len(path)>1:res.append(path)
-def gen(B,sd):
- own='bB' if sd=='b' else 'wW';en='wW' if sd=='b' else 'bB';res=[]
+  w=p>2;t=s if w else 31-s;r=t//4;f=2*(t%4)+(r&1)
+  if p%2:
+   v=100+ADV[7-r]+(3 if 2<=r<6 and 2<=f<6 else 0)-(1 if f in(0,7) else 0)
+   if r==7:v+=8 if f in(1,5) else 4 if f==3 else 0
+  else:v=KV+3*(min(f,7-f)+min(r,7-r))-6
+  EV[p][s]=v if w else -v
+def ev(b):
+ sc=0;ms=0;n=0
  for s in range(32):
-  if B[s] in own:caps(B,s,[s],res,en)
- if res:return res
+  p=b[s]
+  if p:sc+=EV[p][s];ms+=MT[p] if p>2 else -MT[p];n+=1
+ t=ms*(24-n)
+ return sc+(t//TD if t>=0 else -(-t//TD))
+def mid(x,y):
+ r1,f1=x//4,2*(x%4)+(x//4&1);r2,f2=y//4,2*(y%4)+(y//4&1)
+ return 4*((r1+r2)//2)+((f1+f2)//2)//2
+def caps(b,p,s,path,out):
+ for d in(range(4) if p%2==0 else range(2) if p<3 else range(2,4)):
+  a,j=NB[s][d]
+  if j>=0 and not b[j] and b[a] and (b[a]<3)!=(p<3):
+   v=b[a];b[a]=0;b[s]=0;b[j]=p
+   if p%2 and (j<4 or j>27):out.append(path+[j])
+   else:
+    n0=len(out);caps(b,p,j,path+[j],out)
+    if len(out)==n0:out.append(path+[j])
+   b[a]=v;b[s]=p;b[j]=0
+def gen(b,side):
+ out=[];mine=(1,2) if side==0 else (3,4)
  for s in range(32):
-  p=B[s]
-  if p in own:
-   kg=p.isupper();fw=1 if p=='b' else -1
-   for t,dr in ST[s]:
-    if (kg or dr==fw) and B[t]=='.':res.append([s,t])
- return res
-def apl(B,mv):
- B=B[:];p=B[mv[0]];B[mv[0]]='.';cp=False
- for a,b in zip(mv,mv[1:]):
-  if abs(a//4-b//4)==2:B[MID[(a,b)]]='.';cp=True
- if p=='b' and mv[-1]>27:p='B'
- if p=='w' and mv[-1]<4:p='W'
- B[mv[-1]]=p;return B,cp
-def cval(B,mv):
- v=0
- for a,b in zip(mv,mv[1:]):
-  if abs(a//4-b//4)==2:v+=130 if B[MID[(a,b)]].isupper() else 100
- return v
-TT={};ND=[0];BD=[16000];KL={}
-class TO(Exception):pass
-def qs(B,sd,a,b,q,y):
- ND[0]+=1
- if ND[0]>BD[0]:raise TO
- if q>=40:return 0
- ms=gen(B,sd)
- if not ms:return -100000+y
- if abs(ms[0][0]//4-ms[0][1]//4)!=2:return ev(B) if sd=='b' else -ev(B)
- ms.sort(key=lambda m:-cval(B,m))
- v=-10**9
- for mv in ms:
-  B2,cp=apl(B,mv);s=-qs(B2,'w' if sd=='b' else 'b',-b,-a,0,y+1)
-  if s>v:v=s
-  if v>a:a=v
-  if a>=b:break
- return v
-def neg(B,sd,d,a,b,q,y):
- ND[0]+=1
- if ND[0]>BD[0]:raise TO
- if q>=40:return 0
- ms=gen(B,sd)
- if not ms:return -100000+y
- if d<=0:return qs(B,sd,a,b,q,y)
- key=(''.join(B),sd);tt=TT.get(key);a0=a;b0=b
- if tt and tt[0]>=d:
-  if tt[2]==0:return tt[1]
-  if tt[2]==2:a=max(a,tt[1])
-  else:b=min(b,tt[1])
-  if a>=b:return tt[1]
- op='w' if sd=='b' else 'b';kl=KL.get(y)
- ms.sort(key=lambda m:(bool(tt and tt[3] and tuple(m)==tt[3]),abs(m[0]//4-m[1]//4)==2,cval(B,m) if abs(m[0]//4-m[1]//4)==2 else (500 if kl and tuple(m)==kl else 0)),reverse=True)
- v=-10**9;bm=None
- for mv in ms:
-  B2,cp=apl(B,mv);s=-neg(B2,op,d-1,-b,-a,0 if cp else q+1,y+1)
-  if s>v:v=s;bm=mv
-  if v>a:a=v
-  if a>=b:
-   if abs(mv[0]//4-mv[1]//4)!=2:KL[y]=tuple(mv)
+  if b[s] in mine:caps(b,b[s],s,[s],out)
+ if out:return out,1
+ for s in range(32):
+  p=b[s]
+  if p in mine:
+   for d in(range(4) if p%2==0 else range(2) if side==0 else range(2,4)):
+    a=NB[s][d][0]
+    if a>=0 and not b[a]:out.append([s,a])
+ return out,0
+def apply(b,mv):
+ p=b[mv[0]];b[mv[0]]=0;cap=0
+ for x,y in zip(mv,mv[1:]):
+  if abs(x-y)>6:b[mid(x,y)]=0;cap=1
+ if p==1 and mv[-1]>27:p=2
+ if p==3 and mv[-1]<4:p=4
+ b[mv[-1]]=p
+ return cap
+TT={};KIL={};INF=10**9;nd=0;BUD=0
+class Out(Exception):pass
+def srch(b,side,dep,al,be,ncp,ply):
+ global nd
+ nd+=1
+ if nd>BUD:raise Out
+ if ncp>=40:return 0
+ mv,cp=gen(b,side)
+ if not mv:return -100000-dep
+ if dep<=0 and not cp:
+  v=ev(b);return v if side else -v
+ key=bytes(b)+bytes([side]);ent=TT.get(key);tm=ent[3] if ent else None
+ if ent and ent[0]>=dep:
+  v0=ent[1]
+  if ent[2]==0:return v0
+  if ent[2]==1:al=max(al,v0)
+  else:be=min(be,v0)
+  if al>=be:return v0
+ def rank(m):
+  if tm and m==tm:return 1<<30
+  if abs(m[0]-m[1])>6:return(1<<20)+(130 if b[mid(m[0],m[1])]in(2,4) else 100)
+  if m in KIL.get(ply,()):return 1<<10
+  return 0
+ mv.sort(key=rank,reverse=True)
+ best=-INF;bm=None;a0=al
+ for m in mv:
+  nb=b[:];c=apply(nb,m)
+  v=-srch(nb,1-side,dep-1 if dep>0 else 0,-be,-al,0 if c else ncp+1,ply+1)
+  if v>best:best=v;bm=m
+  if v>al:al=v
+  if al>=be:
+   if not cp:KIL[ply]=(m,KIL.get(ply,(None,None))[0])
    break
- fl=1 if v<=a0 else 2 if v>=b0 else 0
- if len(TT)<400000:TT[key]=(d,v,fl,tuple(bm) if bm else None)
- return v
-def choose(B,sd,q):
- ms=gen(B,sd)
- if not ms:return None
- if len(ms)==1:return ms[0]
- n=32-B.count('.')
- BD[0]=16000 if n>12 else 30000 if n>8 else 45000
- ND[0]=0;best=ms[0];KL.clear()
- try:
-  for d in range(2,80):
-   a=-10**9;bv=-10**9;bm=best
-   for mv in ms:
-    B2,cp=apl(B,mv);s=-neg(B2,'w' if sd=='b' else 'b',d-1,-10**9,-a,0 if cp else q+1,1)
-    if s>bv:bv=s;bm=mv
-    if s>a:a=s
-   best=bm
- except TO:pass
+ TT[key]=(dep,best,2 if best<=a0 else 1 if best>=be else 0,bm)
  return best
-while True:
- g=post("/game",{})
- if g.get("status")=="done":break
- while g.get("status")=="your_move":
-  ps=g["position"].split();B=list(ps[0]);mv=choose(B,ps[1],int(ps[2]))
-  s="".join(NM(x) for x in mv) if mv else g["legal_moves"][0]
-  g=post("/move",{"game":g["game"],"move":s})
+def choose(b,side,ncp):
+ global nd,BUD
+ mv,cp=gen(b,side)
+ if len(mv)==1:return mv[0]
+ n=sum(1 for p in b if p)
+ BUD=16000 if n>12 else 30000 if n>8 else 45000
+ TT.clear();KIL.clear();nd=0
+ best=mv[0];dep=1
+ while dep<64:
+  try:
+   al=-INF;bm=None
+   mv.sort(key=lambda m:0 if m==best else 1)
+   for i,m in enumerate(mv):
+    nb=b[:];c=apply(nb,m)
+    v=-srch(nb,1-side,dep-1,-INF,-al,0 if c else ncp+1,1)
+    if bm is None or v>al:al=v;bm=m
+  except Out:break
+  best=bm;dep+=1
+ return best
+def post(pth,o):
+ q=R.Request(E+pth,data=json.dumps(o).encode(),headers={"Content-Type":"application/json"})
+ return json.loads(OP.open(q).read())
+def nm(s):return"abcdefgh"[2*(s%4)+(s//4&1)]+str(s//4+1)
+def main():
+ while True:
+  g=post("/game",{})
+  if g.get("status")=="done":return
+  while g.get("status")=="your_move":
+   ps=g["position"].split()
+   b=[{"b":1,"B":2,"w":3,"W":4,".":0}[c] for c in ps[0]]
+   m=choose(b,0 if ps[1]=="b" else 1,int(ps[2]))
+   g=post("/move",{"game":g["game"],"move":"".join(nm(x) for x in m)})
+if __name__=="__main__":main()
